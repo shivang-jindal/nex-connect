@@ -33,3 +33,10 @@ npm run verify   # typecheck + tests + production build
 The hardware products remain **prototype hypotheses** in `07-documentation/HARDWARE_PRODUCT_*.md`. No purchase,
 fabrication, mains work or safety certification is authorised by this tool. Use it to rehearse the workflow, not
 to claim that a real condition was detected.
+
+## Firebase
+
+- **Project / site:** none assigned - Nex Connect has no Firebase Hosting site yet.
+- **Web config:** none checked in.
+- **When hosting is needed:** add a Hosting site inside an existing project (for example `nexhub-github`), then authorize its `.web.app` domain under Authentication -> Settings -> Authorized domains.
+- **Project quota:** new Firebase projects cannot be created (the org is at its 9-project limit), so sites live inside existing projects.
