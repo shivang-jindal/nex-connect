@@ -17,7 +17,15 @@ export class DeviceStore {
         const raw = localStorage.getItem(STORAGE_KEY)
         if (raw) {
           const parsed = JSON.parse(raw) as DeviceData
-          if (parsed.schemaVersion === SCHEMA_VERSION && Array.isArray(parsed.devices)) {
+          // localStorage is user-editable: a schema-valid but half-shaped doc
+          // would blow up later inside applyReading (rules.filter on undefined).
+          if (
+            parsed &&
+            parsed.schemaVersion === SCHEMA_VERSION &&
+            Array.isArray(parsed.devices) &&
+            Array.isArray(parsed.rules) &&
+            Array.isArray(parsed.events)
+          ) {
             this.data = parsed
           }
         }
@@ -55,13 +63,16 @@ export class DeviceStore {
       device.values = { ...values }
       device.lastSeen = this.clock()
       const previous = new Set(device.activeAlerts)
-      const stillActive = new Set<string>()
+      // A field missing from this reading is UNKNOWN, not cleared: start from
+      // the previous alert set and only let evaluated rules change it.
+      const nextActive = new Set(previous)
 
       for (const rule of draft.rules.filter((candidate) => candidate.deviceKind === device.kind)) {
         const value = values[rule.field]
         if (value === undefined) continue
         const active = compare(value, rule.operator, rule.value)
-        if (active) stillActive.add(rule.id)
+        if (active) nextActive.add(rule.id)
+        else nextActive.delete(rule.id)
         if (active && !previous.has(rule.id)) {
           produced.push(createEvent(device, rule, value, this.clock, 'triggered', draft.events.length + produced.length + 1))
         }
@@ -69,7 +80,7 @@ export class DeviceStore {
           produced.push(createEvent(device, rule, value, this.clock, 'cleared', draft.events.length + produced.length + 1))
         }
       }
-      device.activeAlerts = [...stillActive]
+      device.activeAlerts = [...nextActive].sort()
       draft.events.push(...produced)
     })
     return produced
@@ -118,11 +129,13 @@ function createEvent(
   resolution: 'triggered' | 'cleared',
   sequence: number,
 ): DeviceEvent {
+  // One clock read: the id and the event time must describe the same instant.
+  const at = clock()
   return {
-    id: `evt_${clock()}_${sequence}`,
+    id: `evt_${at}_${sequence}`,
     deviceId: device.id,
     deviceKind: device.kind,
-    at: clock(),
+    at,
     severity: resolution === 'cleared' ? 'info' : rule.severity,
     field: rule.field,
     value,
@@ -148,4 +161,35 @@ export function exportEvents(data: DeviceData, clock: () => number = Date.now): 
     null,
     2,
   )
+}
+
+const CSV_COLUMNS = [
+  'id', 'at', 'deviceId', 'deviceKind', 'severity', 'field', 'value', 'threshold',
+  'operator', 'resolution', 'message', 'idempotencyKey', 'source',
+] as const
+
+/** RFC 4180 cell: quote when the value contains a quote, comma or newline. */
+function csvCell(value: unknown): string {
+  const text = value === null || value === undefined ? '' : String(value)
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** The same simulated events as CSV (spreadsheet friendly), RFC 4180 line endings. */
+export function exportEventsCsv(data: DeviceData): string {
+  const rows = data.events.map((event) => [
+    event.id,
+    new Date(event.at).toISOString(),
+    event.deviceId,
+    event.deviceKind,
+    event.severity,
+    event.field,
+    event.value,
+    event.threshold,
+    event.operator,
+    event.resolution,
+    event.message,
+    event.idempotencyKey,
+    event.source,
+  ])
+  return [CSV_COLUMNS, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }

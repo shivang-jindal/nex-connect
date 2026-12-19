@@ -1,7 +1,7 @@
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent } from 'react'
 
-import { DeviceStore, exportEvents } from './core/store'
+import { DeviceStore, exportEvents, exportEventsCsv } from './core/store'
 import type { Severity } from './core/types'
 
 const store = new DeviceStore()
@@ -162,6 +162,16 @@ export function App() {
     anchor.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
     setNotice({ kind: 'info', text: 'Simulated event export downloaded' })
+  }
+
+  const downloadCsv = () => {
+    const url = URL.createObjectURL(new Blob([exportEventsCsv(data)], { type: 'text/csv' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'nex-device-events-simulation.csv'
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setNotice({ kind: 'info', text: 'Simulated event CSV downloaded' })
   }
 
   const resetSimulation = () => {
@@ -451,6 +461,9 @@ export function App() {
               <div className="export-actions">
                 <button className="btn primary" type="button" onClick={downloadExport}>
                   Download JSON
+                </button>
+                <button className="btn" type="button" onClick={downloadCsv}>
+                  Download CSV
                 </button>
                 <button className="btn" type="button" onClick={resetSimulation}>
                   Reset simulation

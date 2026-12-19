@@ -25,8 +25,11 @@ npm run verify   # typecheck + tests + production build
 - Threshold policy with editable values and severities.
 - Transition-based events: an alert fires once when a condition becomes active, records a `cleared` event when it
   resolves, and can fire again on a new incident. Each event has a stable idempotency key.
+- Missing readings are unknown, not cleared: a reading that omits a field keeps that rule's alert state (and does
+  not retrigger it later).
 - Connectivity toggle: offline devices refuse readings instead of pretending to accept them.
-- Event timeline and a Nex Connect-shaped JSON export with an explicit simulation disclaimer.
+- Event timeline and a Nex Connect-shaped JSON export with an explicit simulation disclaimer, plus an RFC 4180
+  CSV export (quoted cells) for spreadsheets.
 
 ## Relationship to the hardware documents
 

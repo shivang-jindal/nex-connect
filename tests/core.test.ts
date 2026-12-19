@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { DeviceStore, exportEvents } from '../src/core/store'
-import { compare, defaultData, EVENT_FORMAT } from '../src/core/types'
+import { DeviceStore, exportEvents, exportEventsCsv } from '../src/core/store'
+import { compare, defaultData, EVENT_FORMAT, type DeviceEvent } from '../src/core/types'
 
 function makeStore() {
   let time = 1_000
@@ -65,5 +65,55 @@ describe('device simulation', () => {
     expect(compare(0, '==', 0)).toBe(true)
     expect(compare(1, '<', 1)).toBe(false)
     expect(defaultData().devices).toHaveLength(3)
+  })
+})
+
+describe('honest alert state', () => {
+  it('a reading that omits a field does not clear its alert or retrigger it', () => {
+    const { store } = makeStore()
+    const first = store.applyReading('dev_sentinel', { temperatureC: 32, humidityPct: 55, doorOpen: 0 })
+    expect(first).toHaveLength(1)
+    const partial = store.applyReading('dev_sentinel', { humidityPct: 55 })
+    expect(partial).toHaveLength(0)
+    const device = () => store.getState().devices.find((d) => d.id === 'dev_sentinel')!
+    expect(device().activeAlerts).toContain('sentinel-temp')
+    const again = store.applyReading('dev_sentinel', { temperatureC: 33 })
+    expect(again).toHaveLength(0)
+    const cleared = store.applyReading('dev_sentinel', { temperatureC: 20 })
+    expect(cleared).toHaveLength(1)
+    expect(cleared[0].resolution).toBe('cleared')
+    expect(device().activeAlerts).not.toContain('sentinel-temp')
+  })
+
+  it('one clock read per event: the id names the same instant as at', () => {
+    const { store } = makeStore()
+    const [event] = store.applyReading('dev_power', { powerPresent: 0 })
+    expect(event.id.startsWith(`evt_${event.at}_`)).toBe(true)
+  })
+})
+
+describe('CSV export', () => {
+  it('exports the simulated events as RFC 4180 CSV', () => {
+    const { store } = makeStore()
+    store.applyReading('dev_power', { powerPresent: 0 })
+    const csv = exportEventsCsv(store.getState())
+    expect(csv.endsWith('\r\n')).toBe(true)
+    const lines = csv.trimEnd().split('\r\n')
+    expect(lines[0]).toBe('id,at,deviceId,deviceKind,severity,field,value,threshold,operator,resolution,message,idempotencyKey,source')
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toContain('dev_power')
+    expect(lines[1]).toContain('Power presence lost')
+  })
+
+  it('quotes cells containing commas or quotes and handles an empty log', () => {
+    const base = defaultData(() => 1)
+    const event: DeviceEvent = {
+      id: 'evt_1_1', deviceId: 'dev_x', deviceKind: 'sentinel', at: 1, severity: 'high',
+      field: 'temperatureC', value: 31, threshold: 30, operator: '>', message: 'hot, "very" hot',
+      resolution: 'triggered', idempotencyKey: 'dev_x:r:triggered:1', source: 'simulation',
+    }
+    const csv = exportEventsCsv({ ...base, events: [event] })
+    expect(csv).toContain('"hot, ""very"" hot"')
+    expect(exportEventsCsv({ ...base, events: [] }).trimEnd().split('\r\n')).toHaveLength(1)
   })
 })
